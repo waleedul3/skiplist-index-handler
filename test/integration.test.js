@@ -3,26 +3,33 @@ const path = require('path');
 const WebSocket = require('ws');
 const fetch = require('node-fetch');
 const { expect } = require('chai');
+const { MongoMemoryServer } = require('mongodb-memory-server');
 
-describe('Integration: WebSocket and benchmark', function() {
-  this.timeout(20000);
+describe('Integration: WebSocket and benchmark (with in-memory MongoDB)', function() {
+  this.timeout(40000);
   let proc;
   const cwd = path.join(__dirname, '..');
-  const PORT = 4001;
+  const PORT = 4002;
+  let mongoServer;
 
-  before((done)=>{
-    // start server with SKIP_DB to avoid Mongo connection
-    proc = spawn('node', ['src/server.js'], { cwd, env: Object.assign({}, process.env, { SKIP_DB: '1', PORT: String(PORT) }) });
-    proc.stdout.on('data', (d)=>{
-      const s = d.toString();
-      // wait for server to be ready
-      if (s.includes('Server listening on port')) done();
+  before(async function() {
+    mongoServer = await MongoMemoryServer.create();
+    const uri = mongoServer.getUri();
+    // start server with real MongoDB URI
+    proc = spawn('node', ['src/server.js'], { cwd, env: Object.assign({}, process.env, { MONGO_URI: uri, PORT: String(PORT) }) });
+    await new Promise((resolve, reject)=>{
+      const to = setTimeout(()=>reject(new Error('server start timeout')), 20000)
+      proc.stdout.on('data', (d)=>{
+        const s = d.toString();
+        if (s.includes('Server listening on port')) { clearTimeout(to); resolve() }
+      });
+      proc.stderr.on('data',(d)=>{});
     });
-    proc.stderr.on('data', (d)=>{});
   });
 
-  after(()=>{
+  after(async ()=>{
     if (proc) proc.kill();
+    if (mongoServer) await mongoServer.stop();
   });
 
   it('receives initial state over WebSocket and reacts to insert', (done)=>{
@@ -49,5 +56,7 @@ describe('Integration: WebSocket and benchmark', function() {
     const json = await res.json();
     expect(json).to.have.property('skiplist_ms');
     expect(json).to.have.property('array_ms');
+    // mongodb_ms should be a number when using in-memory server
+    expect(json.mongodb_ms).to.be.a('number');
   });
 });
