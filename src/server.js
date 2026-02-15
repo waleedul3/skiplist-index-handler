@@ -69,7 +69,16 @@ async function start() {
       wss.clients.forEach((c) => { if (c.readyState === WebSocket.OPEN) c.send(payload); });
     };
 
+    // broadcast notifications
+    const broadcastNotification = (note) => {
+      try{
+        const payload = JSON.stringify({ type: 'notification', data: note });
+        wss.clients.forEach((c) => { if (c.readyState === WebSocket.OPEN) c.send(payload); });
+      }catch(e){}
+    };
+
     stateEmitter.on('stateChange', broadcastState);
+    stateEmitter.on('notification', broadcastNotification);
 
     wss.on('connection', (ws) => {
       ws.send(JSON.stringify({ type: 'state', data: { items: skiplist.toArray(), length: skiplist.length, maxLevel: skiplist.maxLevel, p: skiplist.p } }));

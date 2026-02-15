@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react'
 import ControlPanel from './components/ControlPanel'
 import Visualization from './components/Visualization'
 import Benchmark from './components/Benchmark'
+import Toast from './components/Toast'
 
 export default function App(){
   const [state, setState] = useState({ items: [], length:0, p:0.5, maxLevel:16 })
@@ -29,6 +30,7 @@ export default function App(){
   return (
     <div className="container">
       <h1>Skiplist Dashboard</h1>
+      <Toast />
       <div className="row">
         <ControlPanel onAction={fetchState} state={state} />
         <Visualization state={state} />

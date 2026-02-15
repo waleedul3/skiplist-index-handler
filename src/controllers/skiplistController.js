@@ -31,6 +31,7 @@ async function insert(req, res, next) {
     skiplist.insert(String(doc.key), doc.value);
     // notify listeners (e.g., WebSocket)
     stateEmitter.emit('stateChange');
+    stateEmitter.emit('notification', { type: 'insert', message: `Inserted key ${doc.key}` });
     return res.status(200).json({ ok: true, item: doc });
   } catch (err) {
     next(err);
@@ -57,7 +58,8 @@ async function remove(req, res, next) {
     const key = String(req.params.key);
     const dbRes = await Item.findOneAndDelete({ key }).lean().exec();
     const removed = skiplist.delete(key);
-      stateEmitter.emit('stateChange');
+    stateEmitter.emit('stateChange');
+    stateEmitter.emit('notification', { type: 'delete', message: `Deleted key ${key}` });
     return res.status(200).json({ ok: true, removedFromDb: !!dbRes, removedFromIndex: removed });
   } catch (err) {
     next(err);
@@ -92,7 +94,8 @@ async function config(req, res, next) {
     if (p !== undefined && (p <= 0 || p >= 1)) return res.status(400).json({ error: 'p must be between 0 and 1' });
     if (maxLevel !== undefined && (!Number.isInteger(maxLevel) || maxLevel <= 0)) return res.status(400).json({ error: 'maxLevel must be positive integer' });
     skiplist.reconfigure({ p: p !== undefined ? p : skiplist.p, maxLevel: maxLevel !== undefined ? maxLevel : skiplist.maxLevel });
-      stateEmitter.emit('stateChange');
+    stateEmitter.emit('stateChange');
+    stateEmitter.emit('notification', { type: 'config', message: `Reconfigured skiplist p=${skiplist.p} maxLevel=${skiplist.maxLevel}` });
     return res.status(200).json({ ok: true, maxLevel: skiplist.maxLevel, p: skiplist.p });
   } catch (err) {
     next(err);
@@ -148,20 +151,26 @@ async function benchmark(req, res, next) {
 
     // Benchmark MongoDB indexed lookup
     const t4 = now();
-    for (const q of queries) {
-      // run but don't await synchronously to avoid slow test; do serial awaits
-      // To keep simple, perform sync findOne
-      // Note: using mongoose sync API via exec
-      // Here we perform sequential queries
-      // eslint-disable-next-line no-await-in-loop
-      await Item.findOne({ key: q }).lean().exec();
+    let mongodb_ms = null;
+    try {
+      // only benchmark MongoDB if connected
+      const mongoose = require('mongoose');
+      if (mongoose.connection && mongoose.connection.readyState === 1) {
+        for (const q of queries) {
+          // eslint-disable-next-line no-await-in-loop
+          await Item.findOne({ key: q }).lean().exec();
+        }
+        const t5 = now();
+        mongodb_ms = (t5 - t4) / 1e6;
+      }
+    } catch (e) {
+      mongodb_ms = null;
     }
-    const t5 = now();
 
     return res.status(200).json({
       skiplist_ms: (t1 - t0) / 1e6,
       array_ms: (t3 - t2) / 1e6,
-      mongodb_ms: (t5 - t4) / 1e6,
+      mongodb_ms,
       queries: Q
     });
   } catch (err) {

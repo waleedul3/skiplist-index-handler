@@ -135,7 +135,7 @@ class SkipList {
     const arr = [];
     let x = this.header.forward[0];
     while (x) {
-      arr.push({ key: x.key, value: x.value });
+      arr.push({ key: x.key, value: x.value, level: x.forward.length - 1 });
       x = x.forward[0];
     }
     return arr;
